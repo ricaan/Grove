@@ -58,12 +58,21 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=x64-windows
           cmake --build build-win-bridge --config Release
 
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
       - name: Publish Grove.Windows (WinUI 3, win-x64)
         shell: pwsh
         run: |
-          dotnet publish windows/Grove.Windows/Grove.Windows.csproj `
-            -c Release -r win-x64 --self-contained true `
-            -p:Platform=x64 -o dist/Grove-windows-x64
+          dotnet restore windows/Grove.Windows/Grove.Windows.csproj -r win-x64 -p:Platform=x64
+          msbuild windows/Grove.Windows/Grove.Windows.csproj `
+            /t:Publish `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /p:RuntimeIdentifier=win-x64 `
+            /p:SelfContained=true `
+            /p:WindowsAppSDKSelfContained=true `
+            /p:PublishDir="$((Get-Location).Path)\dist\Grove-windows-x64\"
 
       - name: Bundle GroveBridge.dll and dependencies
         shell: pwsh
