@@ -1,8 +1,8 @@
 # Grove
 
-A native macOS BitTorrent client built with **SwiftUI**, **AppKit**, and **`libtorrent-rasterbar`** by [Anderss Labs](https://andersslabs.com).
+A native BitTorrent client for **macOS** (**SwiftUI**, **AppKit**) and **Windows** (**C#**, **WinUI 3**) powered by **`libtorrent-rasterbar`** by [Anderss Labs](https://andersslabs.com).
 
-No ads, no tracking, no Electron — just real macOS frosted glass, a self-contained app bundle, and a narrow C-ABI bridge to `libtorrent-rasterbar`.
+No ads, no tracking, no Electron — just native frosted glass / Mica, a self-contained app bundle, and a narrow C-ABI bridge to `libtorrent-rasterbar`.
 
 ![Grove with real macOS behind-window frosted glass](docs/screenshots/grove-glass.png)
 
@@ -77,17 +77,37 @@ swift scripts/generate_icon.swift Resources/AppIcon-1024.png
 
 ## Windows (WinUI 3)
 
-A native Windows 11 port lives in `windows/Grove.Windows/` (C# + WinUI 3 with **Mica/Acrylic** backdrop), reusing the exact same `Sources/GroveBridge/` C ABI via `P/Invoke` (`GroveBridge.dll`).
+A native Windows 11 port lives in `windows/Grove.Windows/` (C# + WinUI 3 with **Mica/Acrylic** backdrop and dark-mode title bar caption buttons), reusing the exact same `Sources/GroveBridge/` C ABI via `P/Invoke` (`GroveBridge.dll`).
+
+![Grove on Windows 11 (WinUI 3)](docs/screenshots/grove-windows.png)
+
+### Verified Status
+- Launches cleanly on **Windows 11 ARM64** (x64 emulation under Parallels) with `libtorrent-rasterbar live` and full `resources.pri` generation (`EnableMsixTooling=true`).
+- Custom dark-theme `AppWindow.TitleBar` caption button colors (`—`, `□`, `×`) with `ExtendsContentIntoTitleBar = true`.
+- Clean startup error handling (`Exit()` after startup crash dialog) and step-by-step startup diagnostics logged to `%LOCALAPPDATA%\Grove\debug.log`.
+- Per-user **Inno Setup** installer script in `windows/installer/Grove.iss` (with `Grove.ico`, desktop/Start Menu shortcuts, and optional `.torrent` / `magnet:` associations under `HKCU`/`HKA`).
+- **Known issue:** closing the main window can block briefly while `Store.Dispose()` tears down `libtorrent` (`grove_session_destroy`) synchronously on the UI thread.
 
 ### Automated Builds
-Every push affecting `Sources/GroveBridge/` or `windows/` triggers the **`Build Windows (WinUI 3)`** GitHub Actions workflow, which installs `libtorrent` via `vcpkg`, compiles `GroveBridge.dll` with CMake, publishes `Grove.Windows`, bundles all runtime DLLs, and uploads `Grove-windows-x64.zip` as an artifact.
+Every push affecting `Sources/GroveBridge/` or `windows/` triggers the **`Build Windows (WinUI 3)`** GitHub Actions workflow, which installs `libtorrent` via `vcpkg`, compiles `GroveBridge.dll` with CMake, publishes `Grove.Windows`, bundles all runtime DLLs, uploads `Grove-windows-x64.zip`, and compiles the Inno Setup installer (`Grove-0.1.0-win-x64-Setup.exe`) when Inno Setup is available.
 
 ### Local Build (Windows 10/11)
 ```powershell
+# 1. Native bridge (only needed when Sources/GroveBridge/ changes)
 vcpkg install libtorrent:x64-windows
 cmake -S Sources/GroveBridge -B build-win-bridge -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
 cmake --build build-win-bridge --config Release
-dotnet publish windows/Grove.Windows/Grove.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o dist/Grove-windows-x64
+
+# 2. WinUI 3 app (requires .NET 8 SDK; EnableMsixTooling=true generates resources.pri)
+dotnet publish windows/Grove.Windows/Grove.Windows.csproj `
+  -c Release -r win-x64 --self-contained true `
+  -p:Platform=x64 -p:WindowsAppSDKSelfContained=true `
+  -o dist/Grove-windows-x64
+
+# 3. Copy GroveBridge.dll + vcpkg runtime DLLs + MSVC runtime DLLs into dist/Grove-windows-x64/
+
+# 4. Build installer .exe (optional, requires Inno Setup 6)
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" windows\installer\Grove.iss
 ```
 
 ## Project Layout
@@ -109,12 +129,28 @@ Sources/
     State/              # @Observable @MainActor TorrentStore
     Theme/              # Palette, NSVisualEffectView (.behindWindow), window configurator
     Views/              # Rail, sidebar, list, flyout, menu bar popover, sheets
+windows/
+  Grove.Windows/        # WinUI 3 app (C# + P/Invoke to GroveBridge.dll)
+    Engine/             # GroveBridgeNative P/Invoke wrapper
+    Models/             # DTOs, settings, formatters
+    Services/           # Paths, logging, network interface monitor, sleep control
+    State/              # TorrentStore
+    Views/              # MainWindow (code-behind layout, Mica/Acrylic, dark title bar)
+  installer/
+    Grove.iss           # Inno Setup 6 installer script (per-user, .torrent/magnet:)
+    Grove.ico           # Multi-size Windows icon extracted from AppIcon.icns
+docs/
+  screenshots/          # macOS and Windows screenshots
 ```
 
 ## Runtime Data & Logs
 
-- State & resume data: `~/Library/Application Support/Grove/`
-- Diagnostic log: `~/Library/Logs/Grove/debug.log`
+- **macOS**
+  - State & resume data: `~/Library/Application Support/Grove/`
+  - Diagnostic log: `~/Library/Logs/Grove/debug.log`
+- **Windows**
+  - State & resume data: `%LOCALAPPDATA%\Grove\`
+  - Diagnostic log: `%LOCALAPPDATA%\Grove\debug.log`
 
 ## Disclaimer
 

@@ -42,8 +42,10 @@ public sealed class TorrentStore : IDisposable
     {
         try
         {
+            GroveLog.Write($"Starting libtorrent engine (stateDir={GrovePaths.AppDataDir}, port={Settings.ListenPort})");
             var eng = new LibtorrentEngine(GrovePaths.AppDataDir);
             eng.Start(Settings.ListenPort);
+            GroveLog.Write("libtorrent session created");
             _engine = eng;
             EngineConnected = true;
             var failClosed = ShouldEnforceFailClosed();

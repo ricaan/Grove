@@ -5,6 +5,7 @@ using Grove.Windows.State;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -14,7 +15,7 @@ namespace Grove.Windows.Views;
 
 public sealed partial class MainWindow : Window
 {
-    public TorrentStore Store { get; } = new();
+    public TorrentStore Store { get; }
     private readonly DispatcherTimer _timer;
     private string? _selectedTorrentId;
     private bool _filePickerOpen;
@@ -60,16 +61,21 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         GroveLog.Write("MainWindow ctor start");
+        Store = new TorrentStore();
+        GroveLog.Write("MainWindow InitializeComponent start");
         InitializeComponent();
+        GroveLog.Write("MainWindow BuildLayout start");
         BuildLayout();
 
         try
         {
+            RootGrid.RequestedTheme = ElementTheme.Dark;
             ExtendsContentIntoTitleBar = true;
+            ConfigureTitleBarColors();
         }
         catch (Exception ex)
         {
-            GroveLog.Write($"ExtendsContentIntoTitleBar warning: {ex.Message}");
+            GroveLog.Write($"TitleBar setup warning: {ex.Message}");
         }
 
         UpdateGlassBackdrop();
@@ -86,6 +92,23 @@ public sealed partial class MainWindow : Window
             Store.Dispose();
         };
         GroveLog.Write("MainWindow ctor complete");
+    }
+
+    private void ConfigureTitleBarColors()
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        var titleBar = AppWindow.TitleBar;
+        titleBar.ExtendsContentIntoTitleBar = true;
+        titleBar.BackgroundColor = Colors.Transparent;
+        titleBar.InactiveBackgroundColor = Colors.Transparent;
+        titleBar.ButtonBackgroundColor = Colors.Transparent;
+        titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        titleBar.ButtonForegroundColor = Color.FromArgb(0xFF, 0xF1, 0xF1, 0xEC);
+        titleBar.ButtonInactiveForegroundColor = Color.FromArgb(0xFF, 0x7A, 0x82, 0x7E);
+        titleBar.ButtonHoverForegroundColor = Colors.White;
+        titleBar.ButtonHoverBackgroundColor = Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF);
+        titleBar.ButtonPressedForegroundColor = Colors.White;
+        titleBar.ButtonPressedBackgroundColor = Color.FromArgb(0x2E, 0xFF, 0xFF, 0xFF);
     }
 
     private void BuildLayout()

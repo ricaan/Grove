@@ -86,8 +86,28 @@ jobs:
           }
           Compress-Archive -Path "dist/Grove-windows-x64/*" -DestinationPath "Grove-windows-x64.zip" -Force
 
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          if (Test-Path $iscc) {
+            & $iscc "windows/installer/Grove.iss"
+          } else {
+            Write-Warning "ISCC.exe not found; skipping installer build."
+          }
+
       - name: Upload Grove-windows-x64 artifact
         uses: actions/upload-artifact@v4
         with:
           name: Grove-windows-x64
           path: Grove-windows-x64.zip
+
+      - name: Upload Grove installer artifact
+        if: hashFiles('dist/Grove-*-Setup.exe') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Grove-windows-installer
+          path: dist/Grove-*-Setup.exe

@@ -56,6 +56,7 @@ public partial class App : Application
         {
             _window = new MainWindow();
             _window.Activate();
+            GroveLog.Write("MainWindow activated");
 
             var cmdArgs = Environment.GetCommandLineArgs();
             if (cmdArgs.Length > 1)
@@ -68,6 +69,7 @@ public partial class App : Application
             var msg = $"MainWindow launch failed:\n{ex}";
             GroveLog.Write(msg);
             ShowCrashBox(msg);
+            Exit();
         }
     }
 

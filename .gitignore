@@ -1,6 +1,11 @@
 # Build outputs
 .build/
 build/
+dist/
+build-win-bridge/
+vcpkg_cache/
+windows/**/bin/
+windows/**/obj/
 DerivedData/
 *.xcodeproj/
 *.xcworkspace/
