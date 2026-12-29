@@ -1,6 +1,6 @@
 # Grove
 
-A native macOS BitTorrent client built with **SwiftUI**, **AppKit**, and **`libtorrent-rasterbar`**.
+A native macOS BitTorrent client built with **SwiftUI**, **AppKit**, and **`libtorrent-rasterbar`** by [Anderss Labs](https://andersslabs.com).
 
 No ads, no tracking, no Electron — just real macOS frosted glass, a self-contained app bundle, and a narrow C-ABI bridge to `libtorrent-rasterbar`.
 
@@ -107,4 +107,4 @@ Grove is a general-purpose BitTorrent client. Only download and share content yo
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) — © [Anderss Labs](https://andersslabs.com)
