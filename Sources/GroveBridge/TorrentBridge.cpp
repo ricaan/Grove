@@ -484,14 +484,19 @@ bool grove_inspect_torrent_file(
 ) {
     if (!torrent_path || !out_json) return false;
     try {
-        lt::torrent_info ti(torrent_path);
+        lt::add_torrent_params atp = lt::load_torrent_file(torrent_path);
+        if (!atp.ti) {
+            set_error(err_buf, err_len, "Invalid .torrent file metadata");
+            return false;
+        }
+        const lt::torrent_info& ti = *atp.ti;
         std::ostringstream oss;
         oss << "{";
         oss << "\"name\":\"" << json_escape(ti.name()) << "\",";
         oss << "\"totalSize\":" << ti.total_size() << ",";
         oss << "\"pieceCount\":" << ti.num_pieces() << ",";
         oss << "\"files\":[";
-        const auto& fs_storage = ti.files();
+        const auto& fs_storage = ti.layout();
         for (int i = 0; i < fs_storage.num_files(); ++i) {
             if (i > 0) oss << ",";
             lt::file_index_t fi(i);
@@ -521,13 +526,12 @@ bool grove_create_torrent(
     if (!source_path || !output_path) return false;
     try {
         fs::path src(source_path);
-        lt::file_storage fs_storage;
-        lt::add_files(fs_storage, src.string());
-        if (fs_storage.num_files() == 0) {
+        std::vector<lt::create_file_entry> file_entries = lt::list_files(src.string(), [](std::string const&) { return true; });
+        if (file_entries.empty()) {
             set_error(err_buf, err_len, "No files found at source path");
             return false;
         }
-        lt::create_torrent t(fs_storage, piece_size_bytes > 0 ? piece_size_bytes : 0);
+        lt::create_torrent t(std::move(file_entries), piece_size_bytes > 0 ? piece_size_bytes : 0);
         if (trackers_csv && trackers_csv[0] != '\0') {
             std::istringstream iss(trackers_csv);
             std::string url;
@@ -573,7 +577,8 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
                 session->events.push_back({"Metadata received", hex, false});
                 ma->handle.save_resume_data(lt::torrent_handle::save_info_dict);
             } else if (auto* fa = lt::alert_cast<lt::torrent_finished_alert>(a)) {
-                session->events.push_back({"Download completed", fa->torrent_name(), true});
+                auto st = fa->handle.status(lt::torrent_handle::query_name);
+                session->events.push_back({"Download completed", st.name, true});
                 fa->handle.save_resume_data(lt::torrent_handle::save_info_dict);
             } else if (auto* ea = lt::alert_cast<lt::torrent_error_alert>(a)) {
                 session->events.push_back({"Torrent error", ea->error.message(), true});
@@ -654,7 +659,7 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
                 std::vector<int64_t> file_prog;
                 h.file_progress(file_prog);
                 auto prios = h.get_file_priorities();
-                const auto& fs_storage = ti->files();
+                const auto& fs_storage = ti->layout();
                 for (int i = 0; i < fs_storage.num_files(); ++i) {
                     if (i > 0) oss << ",";
                     lt::file_index_t fi(i);
@@ -706,7 +711,8 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
             for (size_t i = 0; i < pcount; ++i) {
                 if (i > 0) oss << ",";
                 const auto& pi = peers[i];
-                std::string addr = pi.ip.address().to_string() + ":" + std::to_string(pi.ip.port());
+                auto ep = pi.remote_endpoint();
+                std::string addr = ep.address().to_string() + ":" + std::to_string(ep.port());
                 oss << "{\"id\":\"" << json_escape(addr) << "\""
                     << ",\"address\":\"" << json_escape(addr) << "\""
                     << ",\"client\":\"" << json_escape(pi.client) << "\""
