@@ -21,13 +21,14 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Cache vcpkg packages
-        uses: actions/cache@v4
+      - name: Restore vcpkg cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             C:\vcpkg\installed
             ${{ github.workspace }}\vcpkg_cache
-          key: vcpkg-libtorrent-x64-windows-v1
+          key: vcpkg-libtorrent-x64-windows-v2
 
       - name: Install libtorrent via vcpkg
         shell: pwsh
@@ -40,11 +41,19 @@ jobs:
           }
           C:\vcpkg\vcpkg.exe install libtorrent:x64-windows
 
+      - name: Save vcpkg cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\vcpkg\installed
+            ${{ github.workspace }}\vcpkg_cache
+          key: vcpkg-libtorrent-x64-windows-v2
+
       - name: Build GroveBridge.dll (CMake)
         shell: pwsh
         run: |
-          cmake -S Sources/GroveBridge -B build-win-bridge `
-            -G "Visual Studio 17 2022" -A x64 `
+          cmake -S Sources/GroveBridge -B build-win-bridge -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows
           cmake --build build-win-bridge --config Release
