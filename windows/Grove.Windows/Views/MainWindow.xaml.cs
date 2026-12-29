@@ -19,8 +19,16 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        GroveLog.Write("MainWindow ctor start");
         InitializeComponent();
-        ExtendsContentIntoTitleBar = true;
+        try
+        {
+            ExtendsContentIntoTitleBar = true;
+        }
+        catch (Exception ex)
+        {
+            GroveLog.Write($"ExtendsContentIntoTitleBar warning: {ex.Message}");
+        }
 
         ClearGlassToggle.IsOn = Store.Settings.ClearGlass;
         FocusModeToggle.IsOn = Store.Settings.FocusMode;
@@ -36,6 +44,7 @@ public sealed partial class MainWindow : Window
             _timer.Stop();
             Store.Dispose();
         };
+        GroveLog.Write("MainWindow ctor complete");
     }
 
     public void HandleIncomingArgument(string arg)
@@ -80,9 +89,16 @@ public sealed partial class MainWindow : Window
 
     private void UpdateGlassBackdrop()
     {
-        SystemBackdrop = Store.Settings.ClearGlass
-            ? new DesktopAcrylicBackdrop()
-            : new MicaBackdrop { Kind = MicaKind.BaseAlt };
+        try
+        {
+            SystemBackdrop = Store.Settings.ClearGlass
+                ? new DesktopAcrylicBackdrop()
+                : new MicaBackdrop { Kind = MicaKind.BaseAlt };
+        }
+        catch (Exception ex)
+        {
+            GroveLog.Write($"SystemBackdrop fallback (VM/OS may not support Mica/Acrylic): {ex.Message}");
+        }
         SidebarGrid.Background = new SolidColorBrush(
             Store.Settings.ClearGlass
                 ? ColorHelper.FromArgb(0x28, 0x15, 0x19, 0x17)
