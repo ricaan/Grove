@@ -1,0 +1,4 @@
+module GroveBridge {
+    header "TorrentBridge.h"
+    export *
+}

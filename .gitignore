@@ -1,0 +1,23 @@
+# Build outputs
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Runtime / user data
+*.log
+*.fastresume
+session.state
+metadata.json
+*.torrent
+
+# Temporary icon/image artifacts
+Resources/AppIcon.iconset/
+Resources/AppIcon-1024.png
