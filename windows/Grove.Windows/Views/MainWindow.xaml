@@ -95,8 +95,8 @@
             <!-- Bottom Glass Toggles -->
             <StackPanel Grid.Row="3" Spacing="8" Padding="4,10,4,0" BorderBrush="#14FFFFFF" BorderThickness="0,1,0,0">
                 <TextBlock Text="PREFERENCES" FontSize="10" FontWeight="SemiBold" CharacterSpacing="100" Foreground="#FF7A827E" Margin="4,0,0,2" />
-                <ToggleSwitch x:Name="ClearGlassToggle" Header="Clear glass" IsOn="True" Toggled="OnClearGlassToggled" />
-                <ToggleSwitch x:Name="FocusModeToggle" Header="Focus mode" IsOn="False" Toggled="OnFocusModeToggled" />
+                <ToggleSwitch x:Name="ClearGlassToggle" Header="Clear glass" IsOn="True" />
+                <ToggleSwitch x:Name="FocusModeToggle" Header="Focus mode" IsOn="False" />
             </StackPanel>
         </Grid>
 

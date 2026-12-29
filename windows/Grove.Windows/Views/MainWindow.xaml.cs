@@ -16,6 +16,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer _timer;
     private string? _selectedTorrentId;
     private bool _filePickerOpen;
+    private bool _initialized;
 
     public MainWindow()
     {
@@ -32,6 +33,11 @@ public sealed partial class MainWindow : Window
 
         ClearGlassToggle.IsOn = Store.Settings.ClearGlass;
         FocusModeToggle.IsOn = Store.Settings.FocusMode;
+        HeaderStatsPanel.Visibility = Store.Settings.FocusMode ? Visibility.Collapsed : Visibility.Visible;
+        ClearGlassToggle.Toggled += OnClearGlassToggled;
+        FocusModeToggle.Toggled += OnFocusModeToggled;
+        _initialized = true;
+
         UpdateGlassBackdrop();
         UpdateFilterPillStyles();
 
@@ -154,6 +160,7 @@ public sealed partial class MainWindow : Window
 
     private void OnClearGlassToggled(object sender, RoutedEventArgs e)
     {
+        if (!_initialized) return;
         Store.Settings.ClearGlass = ClearGlassToggle.IsOn;
         Store.SaveSettings();
         UpdateGlassBackdrop();
@@ -161,6 +168,7 @@ public sealed partial class MainWindow : Window
 
     private void OnFocusModeToggled(object sender, RoutedEventArgs e)
     {
+        if (!_initialized) return;
         Store.Settings.FocusMode = FocusModeToggle.IsOn;
         HeaderStatsPanel.Visibility = Store.Settings.FocusMode ? Visibility.Collapsed : Visibility.Visible;
         Store.SaveSettings();
