@@ -75,6 +75,21 @@ To regenerate the app icon:
 swift scripts/generate_icon.swift Resources/AppIcon-1024.png
 ```
 
+## Windows (WinUI 3)
+
+A native Windows 11 port lives in `windows/Grove.Windows/` (C# + WinUI 3 with **Mica/Acrylic** backdrop), reusing the exact same `Sources/GroveBridge/` C ABI via `P/Invoke` (`GroveBridge.dll`).
+
+### Automated Builds
+Every push affecting `Sources/GroveBridge/` or `windows/` triggers the **`Build Windows (WinUI 3)`** GitHub Actions workflow, which installs `libtorrent` via `vcpkg`, compiles `GroveBridge.dll` with CMake, publishes `Grove.Windows`, bundles all runtime DLLs, and uploads `Grove-windows-x64.zip` as an artifact.
+
+### Local Build (Windows 10/11)
+```powershell
+vcpkg install libtorrent:x64-windows
+cmake -S Sources/GroveBridge -B build-win-bridge -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build-win-bridge --config Release
+dotnet publish windows/Grove.Windows/Grove.Windows.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o dist/Grove-windows-x64
+```
+
 ## Project Layout
 
 ```text

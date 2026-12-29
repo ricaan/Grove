@@ -1,3 +1,12 @@
+#if defined(_WIN32)
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+  #endif
+#endif
+
 #include "TorrentBridge.h"
 
 #include <libtorrent/add_torrent_params.hpp>

@@ -1,0 +1,70 @@
+name: Build Windows (WinUI 3)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Sources/GroveBridge/**'
+      - 'windows/**'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            C:\vcpkg\installed
+            ${{ github.workspace }}\vcpkg_cache
+          key: vcpkg-libtorrent-x64-windows-v1
+
+      - name: Install libtorrent via vcpkg
+        shell: pwsh
+        run: |
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "${{ github.workspace }}\vcpkg_cache"
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+          if (-not (Test-Path "C:\vcpkg\vcpkg.exe")) {
+            git clone https://github.com/microsoft/vcpkg.git C:\vcpkg
+            C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          }
+          C:\vcpkg\vcpkg.exe install libtorrent:x64-windows
+
+      - name: Build GroveBridge.dll (CMake)
+        shell: pwsh
+        run: |
+          cmake -S Sources/GroveBridge -B build-win-bridge `
+            -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows
+          cmake --build build-win-bridge --config Release
+
+      - name: Publish Grove.Windows (WinUI 3, win-x64)
+        shell: pwsh
+        run: |
+          dotnet publish windows/Grove.Windows/Grove.Windows.csproj `
+            -c Release -r win-x64 --self-contained true `
+            -p:Platform=x64 -o dist/Grove-windows-x64
+
+      - name: Bundle GroveBridge.dll and dependencies
+        shell: pwsh
+        run: |
+          Copy-Item "build-win-bridge/Release/GroveBridge.dll" "dist/Grove-windows-x64/" -Force
+          Get-ChildItem "C:\vcpkg\installed\x64-windows\bin\*.dll" | Copy-Item -Destination "dist/Grove-windows-x64/" -Force
+          Compress-Archive -Path "dist/Grove-windows-x64/*" -DestinationPath "Grove-windows-x64.zip" -Force
+
+      - name: Upload Grove-windows-x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Grove-windows-x64
+          path: Grove-windows-x64.zip
