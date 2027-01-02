@@ -5,9 +5,9 @@ Thanks for taking a look at Grove!
 ## Development Setup
 
 ### macOS
-- macOS 27 on Apple Silicon
+- macOS on Apple Silicon, recent enough for Xcode 27
 - Xcode 27
-- Homebrew dependencies: `libtorrent-rasterbar`, `boost`, `openssl`
+- Homebrew dependencies: `boost`, `cmake`, `ninja`. `scripts/build_deps.sh` builds libtorrent and OpenSSL for macOS 14
 
 Build and package the self-contained `.app` bundle:
 

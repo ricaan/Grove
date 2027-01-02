@@ -2,7 +2,7 @@
 
 Grove is a free, open-source BitTorrent client for macOS, with a Windows version. It looks and works like a Mac app, lets you choose files before downloading, and stops sharing when a download finishes. No ads, no account, no telemetry.
 
-**[Download for Mac (0.2.0)](https://github.com/ricaan/Grove/releases/tag/v0.2.0)** · **[Download for Windows (0.1.0)](https://github.com/ricaan/Grove/releases/tag/v0.1.0)** · **[Website](https://andersslabs.com/apps/grove/)** · **[Changelog](CHANGELOG.md)** · **[En español](#en-español)**
+**[Download for Mac (0.2.1)](https://github.com/ricaan/Grove/releases/tag/v0.2.1)** · **[Download for Windows (0.1.0)](https://github.com/ricaan/Grove/releases/tag/v0.1.0)** · **[Website](https://andersslabs.com/apps/grove/)** · **[Changelog](CHANGELOG.md)** · **[En español](#en-español)**
 
 ![Grove, a native BitTorrent client for Mac, with the sidebar, the transfer list and the inspector](docs/screenshots/grove-mac-light.png)
 
@@ -18,7 +18,7 @@ Grove is a free, open-source BitTorrent client for macOS, with a Windows version
 - **Creates `.torrent` files** from a file or a folder.
 - **Proxy support** (SOCKS5 and HTTP). On the Mac, the password is kept in the Keychain.
 
-The list above describes Grove 0.2.0 for Mac. The Windows version is still 0.1.0 and does not have all of it: see [Windows](#windows).
+The list above describes Grove 0.2.1 for Mac. The Windows version is still 0.1.0 and does not have all of it: see [Windows](#windows).
 
 | Dark mode | Settings |
 |---|---|
@@ -26,13 +26,13 @@ The list above describes Grove 0.2.0 for Mac. The Windows version is still 0.1.0
 
 ## Install on a Mac
 
-Needs Apple Silicon and **macOS 27 or later**.
+Needs Apple Silicon and **macOS 14 or later**.
 
-1. Download `Grove-0.2.0-macOS-arm64.zip` from [Releases](https://github.com/ricaan/Grove/releases/tag/v0.2.0), unzip it and move `Grove.app` to Applications.
+1. Download `Grove-0.2.1-macOS-arm64.zip` from [Releases](https://github.com/ricaan/Grove/releases/tag/v0.2.1), unzip it and move `Grove.app` to Applications.
 2. Open it. Grove is not notarized by Apple, so macOS blocks it the first time.
 3. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
-Coming from 0.1.0? Quit it first. Grove 0.2.0 opens your existing list, and torrents that were already sharing keep sharing.
+Coming from 0.1.0? Quit it first. Grove opens your existing list, and torrents that were already sharing keep sharing.
 
 ## Privacy
 
@@ -42,17 +42,17 @@ BitTorrent is a peer-to-peer protocol: other people in the same torrent, and its
 
 ## Build it yourself
 
-Needs Xcode 27 and Homebrew.
+Needs Apple Silicon, Xcode 27 and Homebrew.
 
 ```bash
-brew install libtorrent-rasterbar boost openssl
+brew install boost cmake ninja
 ./scripts/build_app.sh
 open build/Grove.app
 ```
 
-`build_app.sh` puts libtorrent and OpenSSL inside the app and signs it for local use. The app requires at least the macOS version those Homebrew libraries were built for.
+The first time, `build_app.sh` downloads the official source of libtorrent and OpenSSL, checks it, and builds it for macOS 14 in `.deps` (a few minutes). Both end up inside the program, which is signed for local use.
 
-Run the tests with `swift test`. One of them downloads a file between two engines on your own Mac, without using the internet.
+Run the tests with `swift test`, after the first build. One of them downloads a file between two engines on your own Mac, without using the internet.
 
 ## How it is built
 
@@ -92,7 +92,7 @@ Grove es un cliente BitTorrent gratis y de código abierto para Mac, con una ver
 - **Puede depender de tu VPN:** si se desconecta la conexión que elegiste, se detiene todo el tráfico.
 - **Sin anuncios, cuenta ni telemetría.**
 
-Necesita Apple Silicon y macOS 27 o posterior. Como Apple no la ha notarizado, la primera vez ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más información en [andersslabs.com/es/apps/grove](https://andersslabs.com/es/apps/grove/).
+Necesita Apple Silicon y macOS 14 o posterior. Como Apple no la ha notarizado, la primera vez ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más información en [andersslabs.com/es/apps/grove](https://andersslabs.com/es/apps/grove/).
 
 ## Use it legally
 

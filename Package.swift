@@ -1,6 +1,9 @@
 // swift-tools-version: 5.10
 import PackageDescription
 
+// libtorrent and OpenSSL, built for macOS 14 by scripts/build_deps.sh and linked into the app.
+let deps = Context.packageDirectory + "/.deps"
+
 let package = Package(
     name: "Grove",
     defaultLocalization: "en",
@@ -19,12 +22,12 @@ let package = Package(
                 .unsafeFlags([
                     "-std=c++17",
                     "-fexceptions",
-                    "-I/opt/homebrew/opt/libtorrent-rasterbar/include",
-                    "-I/opt/homebrew/include",
-                    "-DTORRENT_LINKING_SHARED",
+                    "-I\(deps)/include",
+                    "-I/opt/homebrew/opt/boost/include",
                     "-DBOOST_ASIO_NO_DEPRECATED",
                     "-DBOOST_SYSTEM_USE_UTF8",
                     "-DTORRENT_ABI_VERSION=2",
+                    "-DTORRENT_USE_RTC=0",
                     "-DTORRENT_USE_OPENSSL",
                     "-DTORRENT_USE_LIBCRYPTO",
                     "-DTORRENT_SSL_PEERS",
@@ -36,16 +39,14 @@ let package = Package(
                 ])
             ],
             linkerSettings: [
-                .unsafeFlags([
-                    "-L/opt/homebrew/opt/libtorrent-rasterbar/lib",
-                    "-L/opt/homebrew/lib",
-                    "-Xlinker", "-rpath", "-Xlinker", "/opt/homebrew/opt/libtorrent-rasterbar/lib",
-                    "-Xlinker", "-rpath", "-Xlinker", "/opt/homebrew/lib"
-                ]),
+                .unsafeFlags(["-L\(deps)/lib"]),
                 .linkedLibrary("torrent-rasterbar"),
                 .linkedLibrary("ssl"),
                 .linkedLibrary("crypto"),
-                .linkedLibrary("c++")
+                .linkedLibrary("c++"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("SystemConfiguration"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(

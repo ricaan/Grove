@@ -2,6 +2,19 @@
 
 All notable changes to Grove. Versions follow [Semantic Versioning](https://semver.org).
 
+## [0.2.1] - 2027-01-01
+
+Mac only.
+
+### Changed
+
+- Grove now runs on macOS 14 or later, instead of macOS 27 or later. It has only been tested on macOS 27.
+- libtorrent and OpenSSL are built from their official source and are part of the program.
+
+### Security
+
+- Removed WebTorrent (WebRTC), which came with the previous build of libtorrent. Its connections do not follow "Use only this connection", and it can ask a Google server for your address. Grove no longer connects to browser-based peers.
+
 ## [0.2.0] - 2027-01-01
 
 Mac only. Windows stays at 0.1.0.
@@ -46,5 +59,6 @@ Mac only. Windows stays at 0.1.0.
 
 - First public version, for Mac and Windows: libtorrent engine, magnet links with file selection, use of a single network connection, `.torrent` creation, watched folder and menu bar icon.
 
+[0.2.1]: https://github.com/ricaan/Grove/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ricaan/Grove/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ricaan/Grove/releases/tag/v0.1.0
