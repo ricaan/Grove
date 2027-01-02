@@ -7,22 +7,33 @@ cd "$ROOT_DIR"
 echo "Building Grove (release)..."
 swift build -c release
 
-APP_DIR="$ROOT_DIR/build/Grove.app"
+FINAL_DIR="$ROOT_DIR/build/Grove.app"
+# Assembled and signed outside the project: in a folder synced by iCloud, Finder keeps
+# adding attributes that codesign rejects.
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+APP_DIR="$WORK_DIR/Grove.app"
 FW_DIR="$APP_DIR/Contents/Frameworks"
 MACOS_BIN="$APP_DIR/Contents/MacOS/Grove"
 
-rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$FW_DIR"
 
 BIN_PATH="$(swift build -c release --show-bin-path)/Grove"
 cp "$BIN_PATH" "$MACOS_BIN"
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
-if [ -f "$ROOT_DIR/Resources/AppIcon.icns" ]; then
-    cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
-fi
-if [ -f "$ROOT_DIR/Resources/backdrop.png" ]; then
-    cp "$ROOT_DIR/Resources/backdrop.png" "$APP_DIR/Contents/Resources/backdrop.png"
-fi
+RES_DIR="$APP_DIR/Contents/Resources"
+cp "$ROOT_DIR/Resources/AppIcon.icns" "$ROOT_DIR"/Resources/MenuBarIcon*.png "$RES_DIR/"
+cp "$ROOT_DIR/LICENSE" "$ROOT_DIR/THIRD_PARTY_LICENSES.txt" "$RES_DIR/"
+xcrun xcstringstool compile "$ROOT_DIR/Resources/Localizable.xcstrings" --output-directory "$RES_DIR"
+xcrun xcstringstool compile "$ROOT_DIR/Resources/InfoPlist.xcstrings" --output-directory "$RES_DIR"
+
+# Layered icon with light and dark versions. Only Assets.car is kept: the .icns has hand-drawn small sizes.
+ICON_TMP="$(mktemp -d)"
+xcrun actool "$ROOT_DIR/Resources/AppIcon.icon" --compile "$ICON_TMP" --platform macosx \
+    --minimum-deployment-target 14.0 --app-icon AppIcon \
+    --output-partial-info-plist "$ICON_TMP/partial.plist" > /dev/null
+cp "$ICON_TMP/Assets.car" "$RES_DIR/"
+rm -rf "$ICON_TMP"
 
 echo "Bundling non-system dylibs into Contents/Frameworks..."
 python3 - "$MACOS_BIN" "$FW_DIR" <<'PY'
@@ -98,10 +109,27 @@ if "@executable_path/../Frameworks" not in rpaths:
 print(f"Bundled {len(seen)} dylib(s) cleanly.")
 PY
 
+# SwiftPM records the deployment target as the SDK, and macOS then draws the app in
+# compatibility mode: old controls and hard black dividers. Record the SDK really used.
+SDK_VERSION="$(DEVELOPER_DIR="$(xcode-select -p)" xcrun --sdk macosx --show-sdk-version)"
+vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace -output "$MACOS_BIN" "$MACOS_BIN"
+echo "Built with SDK $SDK_VERSION"
+
+# The app cannot run on a macOS older than the one its libraries were built for.
+MIN_OS="$(for f in "$MACOS_BIN" "$FW_DIR"/*.dylib; do vtool -show-build "$f" | awk '/minos/ {print $2}'; done | sort -V | tail -1)"
+plutil -replace LSMinimumSystemVersion -string "$MIN_OS" "$APP_DIR/Contents/Info.plist"
+echo "Requires macOS $MIN_OS or later"
+
+xattr -cr "$APP_DIR" # codesign rejects Finder attributes copied from the sources
 echo "Ad-hoc signing bundled Frameworks and Grove.app..."
 for f in "$FW_DIR"/*.dylib; do
     codesign --force --sign - "$f"
 done
 codesign --force --deep --sign - "$APP_DIR"
 
-echo "Built self-contained $APP_DIR"
+codesign --verify --deep --strict "$APP_DIR"
+
+mkdir -p "$ROOT_DIR/build"
+rm -rf "$FINAL_DIR"
+ditto "$APP_DIR" "$FINAL_DIR"
+echo "Built self-contained $FINAL_DIR"

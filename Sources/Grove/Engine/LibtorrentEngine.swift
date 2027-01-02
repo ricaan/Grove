@@ -9,7 +9,8 @@ struct BridgePollPayload: Decodable, Sendable {
 }
 
 struct BridgeEventDTO: Decodable, Sendable {
-    let title: String
+    let kind: String
+    let id: String
     let detail: String
     let important: Bool
 }
@@ -30,6 +31,10 @@ struct BridgeTorrentDTO: Decodable, Sendable {
     let peersTotal: Int
     let etaSeconds: Int64
     let ratio: Double
+    let isFinished: Bool
+    let everDownloaded: Int64
+    let seedingSeconds: Int64
+    let addedTime: Int64
     let queuePosition: Int
     let savePath: String
     let sequential: Bool
@@ -118,9 +123,7 @@ final class LibtorrentEngine: @unchecked Sendable {
     func shutdown() {
         queue.sync {
             guard let s = self.session else { return }
-            grove_session_request_resume_data(s)
-            grove_session_save_state(s, stateDir)
-            grove_session_destroy(s)
+            grove_session_destroy(s) // waits for resume data, then saves the session
             self.session = nil
         }
     }
@@ -133,7 +136,7 @@ final class LibtorrentEngine: @unchecked Sendable {
         }
     }
 
-    func applySettings(_ settings: AppSettings, failClosed: Bool = false) {
+    func applySettings(_ settings: AppSettings, proxyPassword: String, failClosed: Bool) {
         queue.async {
             guard let s = self.session else { return }
             let encInt: Int32
@@ -157,23 +160,23 @@ final class LibtorrentEngine: @unchecked Sendable {
 
             settings.proxyHost.withCString { hostPtr in
                 settings.proxyUsername.withCString { userPtr in
-                    settings.proxyPassword.withCString { passPtr in
+                    proxyPassword.withCString { passPtr in
                         settings.boundInterface.withCString { ifacePtr in
                             var cSettings = GroveEngineSettings(
-                                listen_port: Int32(settings.listenPort),
+                                listen_port: Int32(clamping: settings.listenPort),
                                 enable_dht: settings.enableDHT,
                                 enable_pex: settings.enablePEX,
                                 enable_lpd: settings.enableLPD,
                                 enable_upnp: settings.enableUPnP,
                                 encryption_mode: encInt,
-                                download_limit_kbps: Int32(dlLimit),
-                                upload_limit_kbps: Int32(ulLimit),
-                                max_active_downloads: Int32(settings.maxActiveDownloads),
-                                max_active_seeds: Int32(settings.maxActiveSeeds),
-                                max_active_torrents: Int32(settings.maxActiveTorrents),
+                                download_limit_kbps: Int32(clamping: dlLimit),
+                                upload_limit_kbps: Int32(clamping: ulLimit),
+                                max_active_downloads: Int32(clamping: settings.maxActiveDownloads),
+                                max_active_seeds: Int32(clamping: settings.maxActiveSeeds),
+                                max_active_torrents: Int32(clamping: settings.maxActiveTorrents),
                                 proxy_type: proxyInt,
                                 proxy_host: hostPtr,
-                                proxy_port: Int32(settings.proxyPort),
+                                proxy_port: Int32(clamping: settings.proxyPort),
                                 proxy_username: userPtr,
                                 proxy_password: passPtr,
                                 bound_interface: ifacePtr,
@@ -188,15 +191,6 @@ final class LibtorrentEngine: @unchecked Sendable {
         }
     }
 
-    func setFailClosed(_ active: Bool, boundInterface: String, listenPort: Int) {
-        queue.async {
-            guard let s = self.session else { return }
-            boundInterface.withCString { ifacePtr in
-                _ = grove_session_set_fail_closed(s, active, ifacePtr, Int32(listenPort))
-            }
-        }
-    }
-
     func pollSnapshot() async -> BridgePollPayload? {
         await withCheckedContinuation { continuation in
             queue.async {
@@ -206,7 +200,7 @@ final class LibtorrentEngine: @unchecked Sendable {
                 }
                 var rawPtr: UnsafeMutablePointer<CChar>?
                 guard grove_session_poll_json(s, &rawPtr), let rawPtr else {
-                    GroveLog.write("pollSnapshot: grove_session_poll_json returned false/nil")
+                    GroveLog.error("engine snapshot failed")
                     continuation.resume(returning: nil)
                     return
                 }
@@ -216,8 +210,7 @@ final class LibtorrentEngine: @unchecked Sendable {
                     let decoded = try JSONDecoder().decode(BridgePollPayload.self, from: data)
                     continuation.resume(returning: decoded)
                 } catch {
-                    let tail = String(data: data.suffix(250), encoding: .utf8) ?? "<binary>"
-                    GroveLog.write("pollSnapshot DECODE ERROR: \(error) | len=\(data.count) | tail=\(tail)")
+                    GroveLog.error("engine snapshot could not be decoded")
                     continuation.resume(returning: nil)
                 }
             }
@@ -240,11 +233,9 @@ final class LibtorrentEngine: @unchecked Sendable {
                 }
                 if ok {
                     let h = String(cString: hashBuf)
-                    GroveLog.write("addMagnet OK hash=\(h) metadataOnly=\(metadataOnly) paused=\(startPaused) uri=\(uri)")
                     continuation.resume(returning: h)
                 } else {
                     let msg = String(cString: errBuf)
-                    GroveLog.write("addMagnet FAIL err=\(msg) uri=\(uri)")
                     continuation.resume(throwing: NSError(domain: "GroveEngine", code: 3, userInfo: [NSLocalizedDescriptionKey: msg]))
                 }
             }
@@ -329,12 +320,13 @@ final class LibtorrentEngine: @unchecked Sendable {
     func pause(_ id: String) { queue.async { if let s = self.session { _ = grove_torrent_pause(s, id) } } }
     func resume(_ id: String) { queue.async { if let s = self.session { _ = grove_torrent_resume(s, id) } } }
     func recheck(_ id: String) { queue.async { if let s = self.session { _ = grove_torrent_recheck(s, id) } } }
-    func remove(_ id: String, deleteFiles: Bool) { queue.async { if let s = self.session { _ = grove_torrent_remove(s, id, deleteFiles) } } }
+    func remove(_ id: String, deletePartFile: Bool) { queue.async { if let s = self.session { _ = grove_torrent_remove(s, id, deletePartFile) } } }
+    func restore(_ id: String) { queue.async { if let s = self.session { _ = grove_torrent_restore(s, id) } } }
+    func purgeRemoved() { queue.async { if let s = self.session { grove_session_purge_removed(s) } } }
+    func stopSharing(_ id: String) { queue.async { if let s = self.session { _ = grove_torrent_stop_sharing(s, id) } } }
+    func queueSet(_ id: String, position: Int) { queue.async { if let s = self.session { _ = grove_torrent_queue_set(s, id, Int32(position)) } } }
     func setSequential(_ id: String, enabled: Bool) { queue.async { if let s = self.session { _ = grove_torrent_set_sequential(s, id, enabled) } } }
-    func setLimits(_ id: String, dlKBps: Int, ulKBps: Int) { queue.async { if let s = self.session { _ = grove_torrent_set_limits(s, id, Int32(dlKBps), Int32(ulKBps)) } } }
     func setFilePriority(_ id: String, fileIndex: Int, priority: Int) { queue.async { if let s = self.session { _ = grove_torrent_set_file_priority(s, id, Int32(fileIndex), Int32(priority)) } } }
     func moveStorage(_ id: String, to path: String) { queue.async { if let s = self.session { _ = grove_torrent_move_storage(s, id, path) } } }
     func queueMove(_ id: String, delta: Int) { queue.async { if let s = self.session { _ = grove_torrent_queue_move(s, id, Int32(delta)) } } }
-    func pauseAll() { queue.async { if let s = self.session { _ = grove_session_pause_all(s) } } }
-    func resumeAll() { queue.async { if let s = self.session { _ = grove_session_resume_all(s) } } }
 }

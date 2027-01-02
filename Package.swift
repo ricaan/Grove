@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Grove",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -51,6 +52,11 @@ let package = Package(
             name: "Grove",
             dependencies: ["GroveBridge"],
             path: "Sources/Grove"
+        ),
+        .testTarget(
+            name: "GroveTests",
+            dependencies: ["Grove"],
+            path: "Tests/GroveTests"
         )
     ],
     cxxLanguageStandard: .cxx17

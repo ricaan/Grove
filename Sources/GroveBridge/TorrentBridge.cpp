@@ -1,12 +1,3 @@
-#if defined(_WIN32)
-  #ifndef NOMINMAX
-    #define NOMINMAX
-  #endif
-  #ifndef WIN32_LEAN_AND_MEAN
-    #define WIN32_LEAN_AND_MEAN
-  #endif
-#endif
-
 #include "TorrentBridge.h"
 
 #include <libtorrent/add_torrent_params.hpp>
@@ -29,12 +20,15 @@
 #include <libtorrent/write_resume_data.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -44,7 +38,8 @@
 namespace fs = std::filesystem;
 
 struct PendingEvent {
-    std::string title;
+    std::string kind;  // stable identifier, localized by the app
+    std::string id;    // info hash, when the event belongs to a torrent
     std::string detail;
     bool important;
 };
@@ -56,6 +51,7 @@ struct GroveSession {
     std::unordered_map<std::string, lt::torrent_handle> handles;
     std::vector<PendingEvent> events;
     bool fail_closed = false;
+    bool enable_pex = true;
 };
 
 static void set_error(char* buf, size_t len, const std::string& msg) {
@@ -119,14 +115,23 @@ static void write_file_bytes(const fs::path& p, const std::vector<char>& data) {
     ofs.write(data.data(), static_cast<std::streamsize>(data.size()));
 }
 
+static bool is_checking(const lt::torrent_status& st) {
+    return st.state == lt::torrent_status::checking_files
+        || st.state == lt::torrent_status::checking_resume_data;
+}
+
+// Everything the user asked for is on disk. True as well when some files were skipped.
+static bool is_done(const lt::torrent_status& st) {
+    return st.has_metadata && st.total_wanted > 0 && st.is_finished && !is_checking(st);
+}
+
 static std::string map_state(const lt::torrent_status& st) {
     if (st.errc) return "error";
-    bool is_paused = static_cast<bool>(st.flags & lt::torrent_flags::paused);
-    if (st.has_metadata && st.total_wanted == 0) {
-        return "paused";
-    }
-    if (is_paused) {
-        return st.is_seeding ? "completed" : "paused";
+    if (st.has_metadata && st.total_wanted == 0 && !is_checking(st)) return "paused";
+    if (static_cast<bool>(st.flags & lt::torrent_flags::paused)) {
+        // Paused by libtorrent's queue, not by the user: it will start on its own.
+        if (static_cast<bool>(st.flags & lt::torrent_flags::auto_managed)) return "queued";
+        return is_done(st) ? "completed" : "paused";
     }
     switch (st.state) {
         case lt::torrent_status::checking_files:
@@ -144,16 +149,51 @@ static std::string map_state(const lt::torrent_status& st) {
     }
 }
 
-static void save_resume_buffer(const std::string& state_dir, const lt::torrent_handle& h, const lt::add_torrent_params& params) {
-    if (state_dir.empty()) return;
+static fs::path resume_dir(const std::string& state_dir) { return fs::path(state_dir) / "resume"; }
+
+static void save_resume_buffer(const std::string& state_dir, const std::string& hex, const lt::add_torrent_params& params) {
+    if (state_dir.empty() || hex.empty()) return;
     try {
-        fs::path rdir = fs::path(state_dir) / "resume";
-        fs::create_directories(rdir);
-        std::string hex = hash_to_hex(h.info_hashes());
-        if (hex.empty()) return;
-        std::vector<char> buf = lt::write_resume_data_buf(params);
-        write_file_bytes(rdir / (hex + ".fastresume"), buf);
+        fs::create_directories(resume_dir(state_dir));
+        write_file_bytes(resume_dir(state_dir) / (hex + ".fastresume"), lt::write_resume_data_buf(params));
     } catch (...) {}
+}
+
+static void apply_pex(const GroveSession* s, lt::torrent_handle& h) {
+    if (s->enable_pex) h.unset_flags(lt::torrent_flags::disable_pex);
+    else h.set_flags(lt::torrent_flags::disable_pex);
+}
+
+// Returns how many save_resume_data requests were answered (saved or failed).
+static int process_alerts(GroveSession* s) {
+    int answered = 0;
+    std::vector<lt::alert*> alerts;
+    s->session->pop_alerts(&alerts);
+    for (lt::alert* a : alerts) {
+        if (auto* ra = lt::alert_cast<lt::save_resume_data_alert>(a)) {
+            ++answered;
+            // A removed torrent must not come back on the next launch.
+            std::string hex = ra->handle.is_valid() ? hash_to_hex(ra->handle.info_hashes()) : "";
+            if (s->handles.count(hex)) save_resume_buffer(s->state_dir, hex, ra->params);
+        } else if (lt::alert_cast<lt::save_resume_data_failed_alert>(a)) {
+            ++answered;
+        } else if (auto* ma = lt::alert_cast<lt::metadata_received_alert>(a)) {
+            s->events.push_back({"metadata", hash_to_hex(ma->handle.info_hashes()), "", false});
+            ma->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        } else if (auto* fa = lt::alert_cast<lt::torrent_finished_alert>(a)) {
+            fa->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        } else if (auto* pa = lt::alert_cast<lt::torrent_paused_alert>(a)) {
+            pa->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        } else if (auto* mv = lt::alert_cast<lt::storage_moved_alert>(a)) {
+            s->events.push_back({"moved", hash_to_hex(mv->handle.info_hashes()), mv->storage_path(), false});
+            mv->handle.save_resume_data(lt::torrent_handle::save_info_dict);
+        } else if (auto* mf = lt::alert_cast<lt::storage_moved_failed_alert>(a)) {
+            s->events.push_back({"moveFailed", hash_to_hex(mf->handle.info_hashes()), mf->error.message(), true});
+        } else if (auto* ea = lt::alert_cast<lt::torrent_error_alert>(a)) {
+            s->events.push_back({"error", hash_to_hex(ea->handle.info_hashes()), ea->error.message(), true});
+        }
+    }
+    return answered;
 }
 
 static void index_handles(GroveSession* s) {
@@ -181,14 +221,8 @@ GroveSession* grove_session_create(
         }
 
         lt::settings_pack pack;
-        std::string listen_if = "0.0.0.0:" + std::to_string(listen_port > 0 ? listen_port : 51413)
-                              + ",[::]:" + std::to_string(listen_port > 0 ? listen_port : 51413);
-        pack.set_str(lt::settings_pack::listen_interfaces, listen_if);
+        (void)listen_port;
         pack.set_str(lt::settings_pack::user_agent, "Grove/0.2 libtorrent/" LIBTORRENT_VERSION);
-        pack.set_bool(lt::settings_pack::enable_dht, true);
-        pack.set_bool(lt::settings_pack::enable_lsd, true);
-        pack.set_bool(lt::settings_pack::enable_upnp, true);
-        pack.set_bool(lt::settings_pack::enable_natpmp, true);
         pack.set_int(
             lt::settings_pack::alert_mask,
             lt::alert_category::error
@@ -217,7 +251,17 @@ GroveSession* grove_session_create(
             }
         }
 
+        // Start silent. grove_session_apply_settings opens the network once the
+        // user's interface, proxy and limits are known, so nothing leaks before that.
+        sp.settings.set_str(lt::settings_pack::listen_interfaces, "127.0.0.1:0");
+        sp.settings.set_str(lt::settings_pack::outgoing_interfaces, "127.0.0.1");
+        sp.settings.set_bool(lt::settings_pack::enable_dht, false);
+        sp.settings.set_bool(lt::settings_pack::enable_lsd, false);
+        sp.settings.set_bool(lt::settings_pack::enable_upnp, false);
+        sp.settings.set_bool(lt::settings_pack::enable_natpmp, false);
+
         cs->session = std::make_unique<lt::session>(std::move(sp));
+        cs->session->pause();
 
         // Restore saved .fastresume torrents
         if (!cs->state_dir.empty()) {
@@ -230,13 +274,14 @@ GroveSession* grove_session_create(
                         lt::error_code ec;
                         lt::add_torrent_params atp = lt::read_resume_data(data, ec);
                         if (!ec) {
-                            cs->session->async_add_torrent(std::move(atp));
+                            cs->session->add_torrent(std::move(atp), ec);
                         }
                     }
                 }
             }
         }
 
+        index_handles(cs.get());
         return cs.release();
     } catch (const std::exception& e) {
         set_error(err_buf, err_len, e.what());
@@ -275,6 +320,24 @@ void grove_session_save_state(GroveSession* session, const char* state_dir) {
 void grove_session_destroy(GroveSession* session) {
     if (!session) return;
     try {
+        {
+            // Ask for resume data and wait for it, otherwise the last progress is lost on quit.
+            std::lock_guard<std::mutex> lock(session->mu);
+            session->session->pause();
+            index_handles(session);
+            process_alerts(session);
+            int pending = 0;
+            for (auto& kv : session->handles) {
+                if (!kv.second.is_valid()) continue;
+                kv.second.save_resume_data(lt::torrent_handle::save_info_dict);
+                ++pending;
+            }
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (pending > 0 && std::chrono::steady_clock::now() < deadline) {
+                session->session->wait_for_alert(lt::milliseconds(200));
+                pending -= process_alerts(session);
+            }
+        }
         grove_session_save_state(session, nullptr);
         std::lock_guard<std::mutex> lock(session->mu);
         session->handles.clear();
@@ -292,6 +355,11 @@ bool grove_session_apply_settings(
     if (!session || !s) return false;
     std::lock_guard<std::mutex> lock(session->mu);
     try {
+        session->enable_pex = s->enable_pex;
+        for (auto& h : session->session->get_torrents()) {
+            if (h.is_valid()) apply_pex(session, h);
+        }
+
         lt::settings_pack pack;
         // Fail-closed interface binding
         int port = s->listen_port > 0 ? s->listen_port : 51413;
@@ -409,7 +477,8 @@ bool grove_session_add_magnet(
             // Fetch metadata ONLY — write zero content bytes until user chooses files
             atp.flags |= lt::torrent_flags::default_dont_download;
         }
-        if (start_paused || session->fail_closed) {
+        if (!session->enable_pex) atp.flags |= lt::torrent_flags::disable_pex;
+        if (start_paused) {
             atp.flags |= lt::torrent_flags::paused;
             atp.flags &= ~lt::torrent_flags::auto_managed;
         }
@@ -455,7 +524,8 @@ bool grove_session_add_torrent_file(
             }
         }
         if (sequential) atp.flags |= lt::torrent_flags::sequential_download;
-        if (start_paused || session->fail_closed) {
+        if (!session->enable_pex) atp.flags |= lt::torrent_flags::disable_pex;
+        if (start_paused) {
             atp.flags |= lt::torrent_flags::paused;
             atp.flags &= ~lt::torrent_flags::auto_managed;
         }
@@ -484,19 +554,14 @@ bool grove_inspect_torrent_file(
 ) {
     if (!torrent_path || !out_json) return false;
     try {
-        lt::add_torrent_params atp = lt::load_torrent_file(torrent_path);
-        if (!atp.ti) {
-            set_error(err_buf, err_len, "Invalid .torrent file metadata");
-            return false;
-        }
-        const lt::torrent_info& ti = *atp.ti;
+        lt::torrent_info ti(torrent_path);
         std::ostringstream oss;
         oss << "{";
         oss << "\"name\":\"" << json_escape(ti.name()) << "\",";
         oss << "\"totalSize\":" << ti.total_size() << ",";
         oss << "\"pieceCount\":" << ti.num_pieces() << ",";
         oss << "\"files\":[";
-        const auto& fs_storage = ti.layout();
+        const auto& fs_storage = ti.files();
         for (int i = 0; i < fs_storage.num_files(); ++i) {
             if (i > 0) oss << ",";
             lt::file_index_t fi(i);
@@ -526,12 +591,13 @@ bool grove_create_torrent(
     if (!source_path || !output_path) return false;
     try {
         fs::path src(source_path);
-        std::vector<lt::create_file_entry> file_entries = lt::list_files(src.string(), [](std::string const&) { return true; });
-        if (file_entries.empty()) {
+        lt::file_storage fs_storage;
+        lt::add_files(fs_storage, src.string());
+        if (fs_storage.num_files() == 0) {
             set_error(err_buf, err_len, "No files found at source path");
             return false;
         }
-        lt::create_torrent t(std::move(file_entries), piece_size_bytes > 0 ? piece_size_bytes : 0);
+        lt::create_torrent t(fs_storage, piece_size_bytes > 0 ? piece_size_bytes : 0);
         if (trackers_csv && trackers_csv[0] != '\0') {
             std::istringstream iss(trackers_csv);
             std::string url;
@@ -567,25 +633,8 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
     if (!session || !out_json) return false;
     std::lock_guard<std::mutex> lock(session->mu);
     try {
-        std::vector<lt::alert*> alerts;
-        session->session->pop_alerts(&alerts);
-        for (lt::alert* a : alerts) {
-            if (auto* ra = lt::alert_cast<lt::save_resume_data_alert>(a)) {
-                save_resume_buffer(session->state_dir, ra->handle, ra->params);
-            } else if (auto* ma = lt::alert_cast<lt::metadata_received_alert>(a)) {
-                std::string hex = hash_to_hex(ma->handle.info_hashes());
-                session->events.push_back({"Metadata received", hex, false});
-                ma->handle.save_resume_data(lt::torrent_handle::save_info_dict);
-            } else if (auto* fa = lt::alert_cast<lt::torrent_finished_alert>(a)) {
-                auto st = fa->handle.status(lt::torrent_handle::query_name);
-                session->events.push_back({"Download completed", st.name, true});
-                fa->handle.save_resume_data(lt::torrent_handle::save_info_dict);
-            } else if (auto* ea = lt::alert_cast<lt::torrent_error_alert>(a)) {
-                session->events.push_back({"Torrent error", ea->error.message(), true});
-            }
-        }
-
         index_handles(session);
+        process_alerts(session);
 
         std::ostringstream oss;
         oss << "{\"torrents\":[";
@@ -626,6 +675,10 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
             oss << "\"peersTotal\":" << st.list_peers << ",";
             oss << "\"etaSeconds\":" << eta << ",";
             oss << "\"ratio\":" << ratio << ",";
+            oss << "\"isFinished\":" << (is_done(st) ? "true" : "false") << ",";
+            oss << "\"everDownloaded\":" << st.all_time_download << ",";
+            oss << "\"seedingSeconds\":" << lt::total_seconds(st.finished_duration) << ",";
+            oss << "\"addedTime\":" << static_cast<int64_t>(st.added_time) << ",";
             oss << "\"queuePosition\":" << static_cast<int>(st.queue_position) << ",";
             oss << "\"savePath\":\"" << json_escape(st.save_path) << "\",";
             oss << "\"sequential\":" << (seq ? "true" : "false") << ",";
@@ -659,7 +712,7 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
                 std::vector<int64_t> file_prog;
                 h.file_progress(file_prog);
                 auto prios = h.get_file_priorities();
-                const auto& fs_storage = ti->layout();
+                const auto& fs_storage = ti->files();
                 for (int i = 0; i < fs_storage.num_files(); ++i) {
                     if (i > 0) oss << ",";
                     lt::file_index_t fi(i);
@@ -711,8 +764,7 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
             for (size_t i = 0; i < pcount; ++i) {
                 if (i > 0) oss << ",";
                 const auto& pi = peers[i];
-                auto ep = pi.remote_endpoint();
-                std::string addr = ep.address().to_string() + ":" + std::to_string(ep.port());
+                std::string addr = pi.ip.address().to_string() + ":" + std::to_string(pi.ip.port());
                 oss << "{\"id\":\"" << json_escape(addr) << "\""
                     << ",\"address\":\"" << json_escape(addr) << "\""
                     << ",\"client\":\"" << json_escape(pi.client) << "\""
@@ -727,7 +779,8 @@ bool grove_session_poll_json(GroveSession* session, char** out_json) {
         for (size_t i = 0; i < session->events.size(); ++i) {
             if (i > 0) oss << ",";
             const auto& ev = session->events[i];
-            oss << "{\"title\":\"" << json_escape(ev.title) << "\""
+            oss << "{\"kind\":\"" << json_escape(ev.kind) << "\""
+                << ",\"id\":\"" << json_escape(ev.id) << "\""
                 << ",\"detail\":\"" << json_escape(ev.detail) << "\""
                 << ",\"important\":" << (ev.important ? "true" : "false") << "}";
         }
@@ -782,24 +835,74 @@ bool grove_torrent_recheck(GroveSession* session, const char* hash_hex) {
     });
 }
 
-bool grove_torrent_remove(GroveSession* session, const char* hash_hex, bool delete_files) {
+bool grove_torrent_remove(GroveSession* session, const char* hash_hex, bool delete_partfile) {
     if (!session || !hash_hex) return false;
     std::lock_guard<std::mutex> lock(session->mu);
     auto it = session->handles.find(hash_hex);
     if (it == session->handles.end() || !it->second.is_valid()) return false;
     try {
+        // Keep the resume data aside so the removal can be undone.
         if (!session->state_dir.empty()) {
-            fs::remove(fs::path(session->state_dir) / "resume" / (std::string(hash_hex) + ".fastresume"));
+            fs::path dir = resume_dir(session->state_dir);
+            fs::path file = dir / (std::string(hash_hex) + ".fastresume");
+            std::error_code ec;
+            fs::create_directories(dir / "removed", ec);
+            fs::rename(file, dir / "removed" / file.filename(), ec);
         }
+        // Downloaded files are never deleted here. The app moves them to the Trash.
         session->session->remove_torrent(
             it->second,
-            delete_files ? lt::session::delete_files : lt::remove_flags_t{}
+            delete_partfile ? lt::session::delete_partfile : lt::remove_flags_t{}
         );
         session->handles.erase(it);
         return true;
     } catch (...) {
         return false;
     }
+}
+
+bool grove_torrent_restore(GroveSession* session, const char* hash_hex) {
+    if (!session || !hash_hex || session->state_dir.empty()) return false;
+    std::lock_guard<std::mutex> lock(session->mu);
+    try {
+        fs::path dir = resume_dir(session->state_dir);
+        fs::path file = dir / "removed" / (std::string(hash_hex) + ".fastresume");
+        auto data = read_file_bytes(file);
+        if (data.empty()) return false;
+        lt::error_code ec;
+        lt::add_torrent_params atp = lt::read_resume_data(data, ec);
+        if (ec) return false;
+        lt::torrent_handle h = session->session->add_torrent(std::move(atp), ec);
+        if (ec) return false;
+        session->handles[hash_to_hex(h.info_hashes())] = h;
+        std::error_code fec;
+        fs::rename(file, dir / file.filename(), fec);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void grove_session_purge_removed(GroveSession* session) {
+    if (!session || session->state_dir.empty()) return;
+    std::lock_guard<std::mutex> lock(session->mu);
+    std::error_code ec;
+    fs::remove_all(resume_dir(session->state_dir) / "removed", ec);
+}
+
+// Stops sharing a finished torrent. auto_managed has to go, or the queue resumes it.
+bool grove_torrent_stop_sharing(GroveSession* session, const char* hash_hex) {
+    return with_handle(session, hash_hex, [](lt::torrent_handle& h) {
+        h.unset_flags(lt::torrent_flags::auto_managed);
+        h.pause(lt::torrent_handle::graceful_pause);
+        h.save_resume_data(lt::torrent_handle::save_info_dict);
+    });
+}
+
+bool grove_torrent_queue_set(GroveSession* session, const char* hash_hex, int32_t position) {
+    return with_handle(session, hash_hex, [position](lt::torrent_handle& h) {
+        h.queue_position_set(lt::queue_position_t(std::max(0, position)));
+    });
 }
 
 bool grove_torrent_set_sequential(GroveSession* session, const char* hash_hex, bool enabled) {
@@ -828,7 +931,7 @@ bool grove_torrent_set_file_priority(GroveSession* session, const char* hash_hex
 bool grove_torrent_move_storage(GroveSession* session, const char* hash_hex, const char* new_path) {
     if (!new_path) return false;
     return with_handle(session, hash_hex, [new_path](lt::torrent_handle& h) {
-        h.move_storage(new_path);
+        h.move_storage(new_path, lt::move_flags_t::fail_if_exist);
     });
 }
 
@@ -910,22 +1013,6 @@ bool grove_session_pause_all(GroveSession* session) {
             if (h.is_valid()) {
                 h.unset_flags(lt::torrent_flags::auto_managed);
                 h.pause();
-            }
-        }
-        return true;
-    } catch (...) {
-        return false;
-    }
-}
-
-bool grove_session_resume_all(GroveSession* session) {
-    if (!session) return false;
-    std::lock_guard<std::mutex> lock(session->mu);
-    try {
-        for (auto& h : session->session->get_torrents()) {
-            if (h.is_valid()) {
-                h.set_flags(lt::torrent_flags::auto_managed);
-                h.resume();
             }
         }
         return true;

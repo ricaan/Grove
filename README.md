@@ -1,161 +1,103 @@
-# Grove
+# Grove: a native BitTorrent client for Mac and Windows
 
-A native BitTorrent client for **macOS** (**SwiftUI**, **AppKit**) and **Windows** (**C#**, **WinUI 3**) powered by **`libtorrent-rasterbar`** by [Anderss Labs](https://andersslabs.com).
+Grove is a free, open-source BitTorrent client for macOS, with a Windows version. It looks and works like a Mac app, lets you choose files before downloading, and stops sharing when a download finishes. No ads, no account, no telemetry.
 
-No ads, no tracking, no Electron — just native frosted glass / Mica, a self-contained app bundle, and a narrow C-ABI bridge to `libtorrent-rasterbar`.
+**[Download for Mac (0.2.0)](https://github.com/ricaan/Grove/releases/tag/v0.2.0)** · **[Download for Windows (0.1.0)](https://github.com/ricaan/Grove/releases/tag/v0.1.0)** · **[Website](https://andersslabs.com/apps/grove/)** · **[Changelog](CHANGELOG.md)** · **[En español](#en-español)**
 
-![Grove with real macOS behind-window frosted glass](docs/screenshots/grove-glass.png)
+![Grove, a native BitTorrent client for Mac, with the sidebar, the transfer list and the inspector](docs/screenshots/grove-mac-light.png)
 
-## Features
+## What it does
 
-### Working & Verified
-- **Real `libtorrent-rasterbar` engine** (via a thin pure-C ABI bridge in `Sources/GroveBridge/`)
-- **Self-contained `.app` bundle** — `scripts/build_app.sh` bundles `libtorrent-rasterbar`, `libssl`, and `libcrypto` into `Contents/Frameworks/`, rewrites install names to `@rpath/`, removes Homebrew links, and ad-hoc signs the bundle
-- **Native frosted glass UI** — non-opaque window with real `.behindWindow` `NSVisualEffectView` blending on the icon rail and sidebar, solid near-black content area, `Clear glass` and `Focus mode` toggles, and a `⌘K` command palette
-- **Add transfers** by `.torrent` file, `magnet:` link, URL, drag-and-drop, or file/URL association
-- **Metadata-first magnet flow** — magnets default to fetching metadata with `default_dont_download` so zero content bytes are written until you pick files in `MagnetFileSelectionSheet`; rows with all files skipped display a **Choose files** pill button
-- **Fail-closed network interface binding** — when a bound interface (other than `Any`) is configured and goes offline (at launch or runtime), Grove binds to loopback, disables DHT/LSD/UPnP/NAT-PMP, and pauses the session so no traffic can leak. With `Any` selected, fail-closed is off
-- **Periodic crash-safe resume** — saves `session.state` and `.fastresume` files every 20 seconds (plus on add, metadata receipt, completion, and quit) under `~/Library/Application Support/Grove/`
-- **Core controls** — pause, resume, force recheck, remove (keep or delete files), queue ordering, sequential download, per-file priority
-- **Inspection panels** — floating glass flyout with Overview, Files, Trackers, Peers, Pieces Map, and Speed Sparkline tabs
-- **`.torrent` creator** — package local files or folders using `libtorrent`
-- **Menu bar popover & Dock policy** — keeps running in the menu bar when the window closes, shows the Dock icon while the main window is open, and hides it when closed
-- **Watch folder & sleep prevention** — scans a configured folder for `.torrent` files and holds an `IOPMAssertion` while transfers are active
-- **Error visibility & diagnostics** — Add sheet displays errors (including duplicates) instead of closing silently, and writes diagnostic logs to `~/Library/Logs/Grove/debug.log`
+- **Stops sharing when it finishes.** At 100% Grove stops uploading and the files stay on your Mac. You can also share until a ratio, for a time, or until you stop it, for everything or for a single torrent. BitTorrent still uploads parts of the file while you download.
+- **Choose files first.** A magnet link gets the list of files before it downloads any of them. You can skip files or change their priority later.
+- **Can depend on your VPN.** Tell Grove to use only one network connection. If that connection drops, all traffic stops until it returns.
+- **Made like a Mac app.** Sidebar, sortable list, inspector, full menus, keyboard shortcuts, light and dark mode, and a menu bar icon. In English and Spanish.
+- **Safe to remove.** Taking a torrent off the list can be undone and never touches its files. Deleting files asks first and moves them to the Trash.
+- **Speed limits and a slow mode** that can follow a schedule, and limits for how many transfers run at once.
+- **Folders.** Move finished downloads, or add every new `.torrent` file that appears in a folder.
+- **Creates `.torrent` files** from a file or a folder.
+- **Proxy support** (SOCKS5 and HTTP). On the Mac, the password is kept in the Keychain.
 
-### In Progress / Not Finished Yet
-- **RSS HTTP polling & regex auto-download** — UI view and persistence models exist (empty by default on first run), but active feed fetching and auto-adding matched items are not yet wired
-- **Move-on-completion execution** — storage move bridge API and settings exist, not yet invoked automatically on `torrent_finished_alert`
-- **Per-torrent seeding ratio / time enforcement** — settings exist in UI, automatic stop enforcement is not yet wired in the poll loop
-- **Inline tag & per-torrent speed-limit editor** — supported in model/bridge, not yet exposed in the flyout panel
-- **Developer ID signing / notarization** — builds are ad-hoc signed locally; `SMAppService` launch-at-login and `UNUserNotificationCenter` require a signed app bundle to work reliably across systems
+The list above describes Grove 0.2.0 for Mac. The Windows version is still 0.1.0 and does not have all of it: see [Windows](#windows).
 
-## Architecture
+| Dark mode | Settings |
+|---|---|
+| ![Grove for Mac in dark mode](docs/screenshots/grove-mac-dark.png) | ![Sharing settings in Grove: stop sharing when a download finishes](docs/screenshots/grove-mac-sharing.png) |
 
-```text
-SwiftUI / AppKit UI (macOS 14+)
-  ├─ Main Window (Rail + Sidebar + Torrent List + Floating Flyout)
-  ├─ Menu Bar Extra Popover & ⌘K Command Palette
-  └─ Add, Create .torrent, File Picker & Settings Sheets
-          │
-          ▼  (@Observable, @MainActor)
-     TorrentStore  ←── Persistence, Watch Folder, Sleep Assertion, VPN Monitor
-          │
-          ▼  (Serial queue, Sendable snapshots @ ~1 Hz)
-   LibtorrentEngine
-          │
-          ▼  (Pure C ABI — no Boost/STL headers exposed to Swift)
-  GroveBridge (TorrentBridge.h / .cpp)
-          │
-          ▼
-   libtorrent-rasterbar 2.1.x  (bundled in Grove.app/Contents/Frameworks)
-```
+## Install on a Mac
 
-Using a narrow C-ABI shim keeps Swift decoupled from Boost/C++ templates and lets all C++ exceptions be caught cleanly at the boundary.
+Needs Apple Silicon and **macOS 27 or later**.
 
-## Requirements
+1. Download `Grove-0.2.0-macOS-arm64.zip` from [Releases](https://github.com/ricaan/Grove/releases/tag/v0.2.0), unzip it and move `Grove.app` to Applications.
+2. Open it. Grove is not notarized by Apple, so macOS blocks it the first time.
+3. Go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
-- **macOS 14.0+** (Apple Silicon tested)
-- **Xcode / Command Line Tools** (Swift 5.10+)
-- **Homebrew** packages (build-time only; runtime dylibs are bundled into `Grove.app`):
-  ```bash
-  brew install libtorrent-rasterbar boost openssl
-  ```
+Coming from 0.1.0? Quit it first. Grove 0.2.0 opens your existing list, and torrents that were already sharing keep sharing.
 
-## Build & Run
+## Privacy
+
+Grove has no account, ads, analytics or telemetry. Your list and settings are saved in `~/Library/Application Support/Grove/`, and errors go to the system log without names or links.
+
+BitTorrent is a peer-to-peer protocol: other people in the same torrent, and its trackers, can see your IP address. Choosing one network connection in Settings → Privacy stops traffic if it drops, but it does not hide your address by itself.
+
+## Build it yourself
+
+Needs Xcode 27 and Homebrew.
 
 ```bash
+brew install libtorrent-rasterbar boost openssl
 ./scripts/build_app.sh
 open build/Grove.app
 ```
 
-To regenerate the app icon:
+`build_app.sh` puts libtorrent and OpenSSL inside the app and signs it for local use. The app requires at least the macOS version those Homebrew libraries were built for.
 
-```bash
-swift scripts/generate_icon.swift Resources/AppIcon-1024.png
-```
+Run the tests with `swift test`. One of them downloads a file between two engines on your own Mac, without using the internet.
 
-## Windows (WinUI 3)
-
-A native Windows 11 port lives in `windows/Grove.Windows/` (C# + WinUI 3 with **Mica/Acrylic** backdrop and dark-mode title bar caption buttons), reusing the exact same `Sources/GroveBridge/` C ABI via `P/Invoke` (`GroveBridge.dll`).
-
-![Grove on Windows 11 (WinUI 3)](docs/screenshots/grove-windows.png)
-
-### Verified Status
-- Launches cleanly on **Windows 11 ARM64** (x64 emulation under Parallels) with `libtorrent-rasterbar live` and full `resources.pri` generation (`EnableMsixTooling=true`).
-- Custom dark-theme `AppWindow.TitleBar` caption button colors (`—`, `□`, `×`) with `ExtendsContentIntoTitleBar = true`.
-- Clean startup error handling (`Exit()` after startup crash dialog) and step-by-step startup diagnostics logged to `%LOCALAPPDATA%\Grove\debug.log`.
-- Per-user **Inno Setup** installer script in `windows/installer/Grove.iss` (with `Grove.ico`, desktop/Start Menu shortcuts, and optional `.torrent` / `magnet:` associations under `HKCU`/`HKA`).
-- **Known issue:** closing the main window can block briefly while `Store.Dispose()` tears down `libtorrent` (`grove_session_destroy`) synchronously on the UI thread.
-
-### Automated Builds
-Every push affecting `Sources/GroveBridge/` or `windows/` triggers the **`Build Windows (WinUI 3)`** GitHub Actions workflow, which installs `libtorrent` via `vcpkg`, compiles `GroveBridge.dll` with CMake, publishes `Grove.Windows`, bundles all runtime DLLs, uploads `Grove-windows-x64.zip`, and compiles the Inno Setup installer (`Grove-0.1.0-win-x64-Setup.exe`) when Inno Setup is available.
-
-### Local Build (Windows 10/11)
-```powershell
-# 1. Native bridge (only needed when Sources/GroveBridge/ changes)
-vcpkg install libtorrent:x64-windows
-cmake -S Sources/GroveBridge -B build-win-bridge -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-cmake --build build-win-bridge --config Release
-
-# 2. WinUI 3 app (requires .NET 8 SDK; EnableMsixTooling=true generates resources.pri)
-dotnet publish windows/Grove.Windows/Grove.Windows.csproj `
-  -c Release -r win-x64 --self-contained true `
-  -p:Platform=x64 -p:WindowsAppSDKSelfContained=true `
-  -o dist/Grove-windows-x64
-
-# 3. Copy GroveBridge.dll + vcpkg runtime DLLs + MSVC runtime DLLs into dist/Grove-windows-x64/
-
-# 4. Build installer .exe (optional, requires Inno Setup 6)
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" windows\installer\Grove.iss
-```
-
-## Project Layout
+## How it is built
 
 ```text
-Package.swift
-Resources/
-  Info.plist            # Bundle ID (app.grove.torrent), .torrent & magnet: associations
-  AppIcon.icns          # Original Grove app icon
-scripts/
-  build_app.sh          # Release build + dylib bundling + install_name_tool + ad-hoc codesign
-  generate_icon.swift   # CoreGraphics icon generator
-Sources/
-  GroveBridge/          # Pure C ABI header, modulemap, and C++ libtorrent shim
-  Grove/
-    Engine/             # Swift wrapper around GroveBridge
-    Models/             # Value types, formatters, settings
-    Services/           # Persistence, sleep assertion, interface monitor, logging
-    State/              # @Observable @MainActor TorrentStore
-    Theme/              # Palette, NSVisualEffectView (.behindWindow), window configurator
-    Views/              # Rail, sidebar, list, flyout, menu bar popover, sheets
-windows/
-  Grove.Windows/        # WinUI 3 app (C# + P/Invoke to GroveBridge.dll)
-    Engine/             # GroveBridgeNative P/Invoke wrapper
-    Models/             # DTOs, settings, formatters
-    Services/           # Paths, logging, network interface monitor, sleep control
-    State/              # TorrentStore
-    Views/              # MainWindow (code-behind layout, Mica/Acrylic, dark title bar)
-  installer/
-    Grove.iss           # Inno Setup 6 installer script (per-user, .torrent/magnet:)
-    Grove.ico           # Multi-size Windows icon extracted from AppIcon.icns
-docs/
-  screenshots/          # macOS and Windows screenshots
+SwiftUI views  →  TorrentStore  →  LibtorrentEngine  →  GroveBridge (C)  →  libtorrent-rasterbar 2.1
 ```
 
-## Runtime Data & Logs
+| Folder | Contents |
+|---|---|
+| `Sources/Grove` | The Mac app, in SwiftUI |
+| `Sources/GroveBridge` | C interface to libtorrent for the Mac app |
+| `Resources` | Icon, text in English and Spanish, `Info.plist` |
+| `Tests` | Sharing rules, settings, Trash and a real transfer |
+| `windows` | The Windows app (C#, WinUI 3), its own copy of the bridge and the installer |
 
-- **macOS**
-  - State & resume data: `~/Library/Application Support/Grove/`
-  - Diagnostic log: `~/Library/Logs/Grove/debug.log`
-- **Windows**
-  - State & resume data: `%LOCALAPPDATA%\Grove\`
-  - Diagnostic log: `%LOCALAPPDATA%\Grove\debug.log`
+## Windows
 
-## Disclaimer
+The Windows app is at version 0.1.0, for Windows 10 and 11 (x64). It uses the same libtorrent engine and lets you choose files first and use a single network connection. It does not yet have the new design, the sharing rules or the Spanish text.
 
-Grove is a general-purpose BitTorrent client. Only download and share content you have the legal right to access (for example, official Linux ISO distributions).
+![Grove for Windows 11](docs/screenshots/grove-windows.png)
+
+The installer is not signed. If SmartScreen warns you, click **More info → Run anyway**. Steps to build it are in [CONTRIBUTING](CONTRIBUTING.md).
+
+## Not done yet
+
+- RSS feeds
+- Notarization by Apple and a signed Windows installer
+- Intel Macs
+- The 0.2.0 changes on Windows
+
+## En español
+
+Grove es un cliente BitTorrent gratis y de código abierto para Mac, con una versión para Windows. La app para Mac está en español e inglés.
+
+- **Deja de compartir al terminar.** Al llegar al 100 % deja de subir y los archivos se quedan en tu Mac. También puedes compartir hasta un ratio, durante un tiempo o hasta que lo detengas.
+- **Elige los archivos antes de descargar**, también con enlaces magnet.
+- **Puede depender de tu VPN:** si se desconecta la conexión que elegiste, se detiene todo el tráfico.
+- **Sin anuncios, cuenta ni telemetría.**
+
+Necesita Apple Silicon y macOS 27 o posterior. Como Apple no la ha notarizado, la primera vez ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más información en [andersslabs.com/es/apps/grove](https://andersslabs.com/es/apps/grove/).
+
+## Use it legally
+
+Only download and share content you have the right to, such as Linux distributions and open movies.
 
 ## License
 
-[MIT](LICENSE) — © [Anderss Labs](https://andersslabs.com)
+[MIT](LICENSE), © [Anderss Labs](https://andersslabs.com). Grove includes libtorrent-rasterbar and OpenSSL: see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES.txt).

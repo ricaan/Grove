@@ -1,22 +1,44 @@
 import Foundation
 import IOKit.pwr_mgt
 import ServiceManagement
-import UserNotifications
 import Darwin
 
 // MARK: - Persistent Sidecar Store
 
-struct GroveMetadataSidecar: Codable {
-    var settings: AppSettings = AppSettings()
+struct GroveMetadata: Codable {
+    var settings = AppSettings()
     var torrentCategories: [String: String] = [:]
-    var torrentTags: [String: [String]] = [:]
-    var rssFeeds: [RSSFeedItem] = []
-    var rssRules: [RSSRuleItem] = []
+    /// Sharing rules the user set for one torrent. Anything missing follows the general rule.
+    var seedRules: [String: SeedRule] = [:]
+    /// Torrents whose completion was already announced (and moved, if asked).
+    var completed: Set<String> = []
+    /// False until torrents that were sharing before this version are marked to keep sharing.
+    var seedRulesMigrated = false
     var seenWatchFiles: [String] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? AppSettings()
+        torrentCategories = try c.decodeIfPresent([String: String].self, forKey: .torrentCategories) ?? [:]
+        seedRules = try c.decodeIfPresent([String: SeedRule].self, forKey: .seedRules) ?? [:]
+        completed = try c.decodeIfPresent(Set<String>.self, forKey: .completed) ?? []
+        seedRulesMigrated = try c.decodeIfPresent(Bool.self, forKey: .seedRulesMigrated) ?? false
+        seenWatchFiles = try c.decodeIfPresent([String].self, forKey: .seenWatchFiles) ?? []
+    }
 }
 
 enum GrovePaths {
     static var appSupportDir: URL {
+        #if DEBUG
+        // Lets tests and reviews run without touching the real library.
+        if let custom = ProcessInfo.processInfo.environment["GROVE_STATE_DIR"] {
+            let dir = URL(fileURLWithPath: custom, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
+        #endif
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let dir = base.appendingPathComponent("Grove", isDirectory: true)
@@ -28,19 +50,26 @@ enum GrovePaths {
         appSupportDir.appendingPathComponent("metadata.json")
     }
 
-    static func loadMetadata() -> GroveMetadataSidecar {
-        guard let data = try? Data(contentsOf: metadataURL),
-              let decoded = try? JSONDecoder().decode(GroveMetadataSidecar.self, from: data) else {
-            return GroveMetadataSidecar()
+    static func loadMetadata() -> GroveMetadata {
+        guard let data = try? Data(contentsOf: metadataURL) else { return GroveMetadata() }
+        do {
+            return try JSONDecoder().decode(GroveMetadata.self, from: data)
+        } catch {
+            // Keep the unreadable file instead of overwriting it with defaults.
+            let backup = metadataURL.deletingPathExtension().appendingPathExtension("damaged.json")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: metadataURL, to: backup)
+            GroveLog.error("metadata.json could not be read; a copy was kept")
+            return GroveMetadata()
         }
-        return decoded
     }
 
-    static func saveMetadata(_ meta: GroveMetadataSidecar) {
+    static func saveMetadata(_ meta: GroveMetadata) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(meta) {
             try? data.write(to: metadataURL, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: metadataURL.path)
         }
     }
 }
@@ -102,7 +131,7 @@ enum NetworkInterfaces {
 
     static func isInterfaceUp(_ name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty || trimmed == "Any" { return true }
+        if trimmed.isEmpty || trimmed == AppSettings.anyInterface { return true }
         return activeNames().contains(trimmed)
     }
 }
@@ -121,23 +150,5 @@ enum LaunchAtLoginManager {
         } catch {
             // Silently ignore when running from an unsigned CLI build
         }
-    }
-}
-
-// MARK: - User Notifications
-
-enum NotificationHelper {
-    static func requestPermissionIfPossible() {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-    }
-
-    static func notify(title: String, body: String) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
     }
 }

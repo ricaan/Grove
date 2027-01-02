@@ -1,231 +1,152 @@
 import SwiftUI
-import AppKit
 
 struct AddTorrentSheet: View {
-    @Environment(TorrentStore.self) private var store
+    @Environment(\.torrentStore) private var store
     @Environment(\.dismiss) private var dismiss
 
-    @State private var inputText: String = ""
-    @State private var savePath: String = ""
-    @State private var category: String = ""
-    @State private var sequential: Bool = false
-    @State private var startPaused: Bool = false
-    @State private var fetchMetadataFirst: Bool = true
-    @State private var previewFiles: [TorrentFileEntry] = []
+    @State private var source = ""
+    @State private var savePath = ""
+    @State private var category = ""
+    @State private var rule: SeedRule?
+    @State private var chooseFilesLater = true
+    @State private var sequential = false
+    @State private var startPaused = false
+    @State private var showAdvanced = false
+    @State private var files: [TorrentFileEntry] = []
     @State private var errorMessage: String?
-    @State private var isAdding: Bool = false
+    @State private var isAdding = false
 
-    private var isMagnet: Bool {
-        inputText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("magnet:")
-    }
+    private var trimmed: String { source.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isMagnet: Bool { trimmed.lowercased().hasPrefix("magnet:") }
+    private var nothingChosen: Bool { !files.isEmpty && files.allSatisfy { $0.priority == .skip } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Add Torrent")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(GroveColors.textPrimary)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .foregroundStyle(GroveColors.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("MAGNET LINK, URL, OR .TORRENT FILE")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(1.0)
-                    .foregroundStyle(GroveColors.textMuted)
+            Text("Add Torrent").font(.title3.weight(.semibold))
+            Form {
                 HStack(spacing: 8) {
-                    TextField("magnet:?xt=urn:btih:… or https://…", text: $inputText)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Browse…") {
-                        pickTorrentFile()
-                    }
+                    TextField("Source", text: $source, prompt: Text("Magnet link, web address or file"))
+                    Button("Choose…") { if let path = Panels.chooseTorrent() { source = path } }
                 }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("SAVE FOLDER")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(1.0)
-                    .foregroundStyle(GroveColors.textMuted)
+                FolderField(title: "Save to", path: $savePath)
                 HStack(spacing: 8) {
-                    TextField("Folder path", text: $savePath)
-                        .textFieldStyle(.roundedBorder)
-                    Button("Choose…") {
-                        pickSaveFolder()
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("CATEGORY (OPTIONAL)")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(1.0)
-                    .foregroundStyle(GroveColors.textMuted)
-                TextField("e.g. Linux ISOs", text: $category)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 240)
-            }
-
-            // Full-width checkboxes row so labels never truncate
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 22) {
-                    Toggle("Sequential download", isOn: $sequential)
-                        .fixedSize()
-                    Toggle("Start paused", isOn: $startPaused)
-                        .fixedSize()
-                    Spacer()
-                }
-                if isMagnet {
-                    Toggle("Pick files after metadata loads", isOn: $fetchMetadataFirst)
-                        .fixedSize()
-                }
-            }
-            .padding(.vertical, 2)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("FILES TO DOWNLOAD")
-                    .font(.system(size: 10, weight: .semibold))
-                    .tracking(1.0)
-                    .foregroundStyle(GroveColors.textMuted)
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if previewFiles.isEmpty {
-                            Text(isMagnet
-                                 ? "Magnet file lists appear after adding and fetching metadata."
-                                 : "Choose a local .torrent file to inspect and select individual files before starting. Magnet file lists appear after adding.")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(GroveColors.textMuted)
-                                .padding(10)
-                        } else {
-                            ForEach($previewFiles) { $file in
-                                HStack {
-                                    Toggle(isOn: Binding(
-                                        get: { file.priority != .skip },
-                                        set: { file.priority = $0 ? .normal : .skip }
-                                    )) {
-                                        Text(file.path)
-                                            .font(.system(size: 12))
-                                            .lineLimit(1)
-                                    }
-                                    Spacer()
-                                    Text(Formatters.bytes(file.size))
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(GroveColors.textMuted)
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                            }
+                    TextField("Category", text: $category, prompt: Text("Optional"))
+                    if !store.categories.isEmpty {
+                        Menu("Use an existing category", systemImage: "chevron.down") {
+                            ForEach(store.categories, id: \.self) { name in Button(name) { category = name } }
                         }
+                        .labelStyle(.iconOnly)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
                     }
                 }
-                .frame(height: 110)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.04)))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(GroveColors.borderSoft, lineWidth: 1))
+                SeedRulePicker(general: store.settings.generalSeedRule, rule: $rule)
+                if isMagnet { Toggle("Choose files before downloading", isOn: $chooseFilesLater) }
+            }
+            .formStyle(.columns)
+
+            if !files.isEmpty { FileChecklist(files: $files) }
+
+            DisclosureGroup("More options", isExpanded: $showAdvanced) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Download in order", isOn: $sequential)
+                    Toggle("Add without starting", isOn: $startPaused)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 6)
             }
 
-            if let errorMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(GroveColors.accentOrange)
-                    Text(errorMessage)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(GroveColors.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(GroveColors.danger.opacity(0.10)))
-            }
+            if let errorMessage { ErrorNote(message: errorMessage) }
 
             HStack {
-                if store.engineConnected {
-                    Text("libtorrent-rasterbar ready")
-                        .font(.system(size: 11))
-                        .foregroundStyle(GroveColors.forest)
-                }
+                if isAdding { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { dismiss() }
-                Button(isAdding ? "Adding…" : "Add Transfer") {
-                    submitAdd()
-                }
-                .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isAdding)
-                .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Start Download", action: add)
+                    .keyboardShortcut(.defaultAction)
+                    .mainAction()
+                    .disabled(trimmed.isEmpty || isAdding || nothingChosen)
             }
         }
-        .padding(22)
-        .frame(width: 540)
-        .background(GroveColors.canvasElevated)
+        .padding(20)
+        .frame(width: 500)
         .onAppear {
             savePath = store.settings.defaultSavePath
-            if !store.pendingMagnetInput.isEmpty {
-                inputText = store.pendingMagnetInput
-            } else if let url = store.pendingTorrentFileURL {
-                inputText = url.path
-                inspectFile(at: url.path)
-            }
+            source = store.pendingSource
         }
+        .onChange(of: source, initial: true) { inspect() }
     }
 
-    private func submitAdd() {
-        let source = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        GroveLog.write("AddTransfer button clicked source=\(source.prefix(140)) isMagnet=\(isMagnet) fetchMetaFirst=\(fetchMetadataFirst) startPaused=\(startPaused)")
-        isAdding = true
+    private func inspect() {
+        files = []
         errorMessage = nil
-        Task {
-            do {
-                try await store.addTorrent(
-                    source: source,
-                    savePath: savePath,
-                    category: category.isEmpty ? nil : category,
-                    files: previewFiles,
-                    sequential: sequential,
-                    startPaused: startPaused,
-                    metadataOnly: fetchMetadataFirst && isMagnet
-                )
-                dismiss()
-            } catch {
-                GroveLog.write("AddTransfer UI error shown: \(error.localizedDescription)")
-                errorMessage = error.localizedDescription
-                isAdding = false
-            }
-        }
-    }
-
-    private func inspectFile(at path: String) {
-        errorMessage = nil
+        guard trimmed.hasPrefix("/"), trimmed.lowercased().hasSuffix(".torrent") else { return }
         do {
-            let info = try LibtorrentEngine.inspectTorrentFile(path: path)
-            previewFiles = info.files.map { f in
-                TorrentFileEntry(id: f.id, path: f.path, size: f.size, downloaded: 0, priority: .normal)
+            files = try LibtorrentEngine.inspectTorrentFile(path: trimmed).files.map {
+                TorrentFileEntry(id: $0.id, path: $0.path, size: $0.size, downloaded: 0, priority: .normal)
             }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func pickTorrentFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.init(filenameExtension: "torrent")].compactMap { $0 }
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            inputText = url.path
-            inspectFile(at: url.path)
+    private func add() {
+        isAdding = true
+        errorMessage = nil
+        let request = TorrentStore.AddRequest(
+            source: trimmed,
+            savePath: savePath,
+            category: category.trimmingCharacters(in: .whitespaces),
+            priorities: files.map { Int32($0.priority.rawValue) },
+            sequential: sequential,
+            startPaused: startPaused,
+            chooseFilesLater: isMagnet && chooseFilesLater,
+            seedRule: rule
+        )
+        Task {
+            do {
+                try await store.add(request)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+                isAdding = false
+            }
+        }
+    }
+}
+
+struct FileChecklist: View {
+    @Binding var files: [TorrentFileEntry]
+
+    private var chosen: [TorrentFileEntry] { files.filter { $0.priority != .skip } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Files: \(chosen.count) of \(files.count), \(Formatters.bytes(chosen.reduce(0) { $0 + $1.size }))")
+                    .foregroundStyle(GroveColor.textSecondary)
+                Spacer()
+                if files.count > 1 {
+                    Button("Select All") { setAll(.normal) }
+                    Button("None") { setAll(.skip) }
+                }
+            }
+            .controlSize(.small)
+            List($files) { $file in
+                HStack {
+                    Toggle(isOn: Binding(get: { file.priority != .skip }, set: { file.priority = $0 ? .normal : .skip })) {
+                        Text(file.path).lineLimit(1).truncationMode(.middle).help(file.path)
+                    }
+                    Spacer()
+                    Text(Formatters.bytes(file.size)).monospacedDigit().foregroundStyle(GroveColor.textSecondary)
+                }
+            }
+            .listStyle(.bordered)
+            .frame(height: min(220, CGFloat(files.count) * 28 + 12))
         }
     }
 
-    private func pickSaveFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            savePath = url.path
-        }
+    private func setAll(_ priority: FilePriority) {
+        for index in files.indices { files[index].priority = priority }
     }
 }

@@ -4,7 +4,6 @@ on:
   push:
     branches: [ main ]
     paths:
-      - 'Sources/GroveBridge/**'
       - 'windows/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
@@ -53,7 +52,7 @@ jobs:
       - name: Build GroveBridge.dll (CMake)
         shell: pwsh
         run: |
-          cmake -S Sources/GroveBridge -B build-win-bridge -A x64 `
+          cmake -S windows/GroveBridge -B build-win-bridge -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="C:/vcpkg/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows
           cmake --build build-win-bridge --config Release
