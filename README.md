@@ -23,6 +23,8 @@ The list above describes Grove 0.2.1 for Mac. The Windows version is still 0.1.0
 | Dark mode | Settings |
 |---|---|
 | ![Grove for Mac in dark mode](docs/screenshots/grove-mac-dark.png) | ![Sharing settings in Grove: stop sharing when a download finishes](docs/screenshots/grove-mac-sharing.png) |
+| **Peers and trackers** | **Activity** |
+| ![Peers and trackers of a torrent in Grove for Mac](docs/screenshots/grove-mac-peers.png) | ![Activity in Grove: what finished, stopped or failed](docs/screenshots/grove-mac-activity.png) |
 
 ## Install on a Mac
 

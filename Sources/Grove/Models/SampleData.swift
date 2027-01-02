@@ -62,7 +62,7 @@ enum SampleData {
                 downloadLimitKBps: 0,
                 uploadLimitKBps: 0,
                 isFinished: false,
-                everDownloaded: 1_000_000,
+                everDownloaded: 4_313_841_664,
                 seedingSeconds: 0,
                 errorMessage: nil,
                 pieceCount: 160,
@@ -75,9 +75,9 @@ enum SampleData {
                     TrackerEntry(id: "t2", url: "https://ipv6.torrent.ubuntu.com/announce", tier: 0, status: "Working", peers: 58, seeds: 94, leechers: 21, message: "Announce OK")
                 ],
                 peers: [
-                    PeerEntry(id: "p1", address: "185.125.190.42:51413", client: "qBittorrent 5.0", countryCode: "GB", downloadRate: 4_200_000, uploadRate: 320_000, progress: 1.0, flags: "d u H E"),
-                    PeerEntry(id: "p2", address: "91.189.91.81:6881", client: "Transmission 4.0", countryCode: "DE", downloadRate: 3_150_000, uploadRate: 180_000, progress: 1.0, flags: "d H"),
-                    PeerEntry(id: "p3", address: "73.112.44.19:59102", client: "libtorrent 2.0", countryCode: "US", downloadRate: 2_890_000, uploadRate: 510_000, progress: 0.84, flags: "d u X E")
+                    PeerEntry(id: "p1", address: "203.0.113.42:51413", client: "qBittorrent 5.0", countryCode: "GB", downloadRate: 4_200_000, uploadRate: 320_000, progress: 1.0, flags: "d u H E"),
+                    PeerEntry(id: "p2", address: "198.51.100.81:6881", client: "Transmission 4.0", countryCode: "DE", downloadRate: 3_150_000, uploadRate: 180_000, progress: 1.0, flags: "d H"),
+                    PeerEntry(id: "p3", address: "192.0.2.19:59102", client: "libtorrent 2.0", countryCode: "US", downloadRate: 2_890_000, uploadRate: 510_000, progress: 0.84, flags: "d u X E")
                 ],
                 speedHistory: makeSpeedHistory(baseDown: 14_800_000, baseUp: 1_920_000)
             ),
@@ -105,7 +105,7 @@ enum SampleData {
                 downloadLimitKBps: 0,
                 uploadLimitKBps: 0,
                 isFinished: true,
-                everDownloaded: 1_000_000,
+                everDownloaded: 679_477_248,
                 seedingSeconds: 0,
                 errorMessage: nil,
                 pieceCount: 120,
@@ -117,8 +117,8 @@ enum SampleData {
                     TrackerEntry(id: "d1", url: "http://bttracker.debian.org:6969/announce", tier: 0, status: "Working", peers: 29, seeds: 192, leechers: 14, message: "Announce OK")
                 ],
                 peers: [
-                    PeerEntry(id: "dp1", address: "141.98.12.7:49210", client: "Deluge 2.1", countryCode: "NL", downloadRate: 0, uploadRate: 1_120_000, progress: 0.42, flags: "u X"),
-                    PeerEntry(id: "dp2", address: "104.22.19.88:51413", client: "Grove 0.1", countryCode: "CA", downloadRate: 0, uploadRate: 840_000, progress: 0.71, flags: "u E")
+                    PeerEntry(id: "dp1", address: "203.0.113.7:49210", client: "Deluge 2.1", countryCode: "NL", downloadRate: 0, uploadRate: 1_120_000, progress: 0.42, flags: "u X"),
+                    PeerEntry(id: "dp2", address: "192.0.2.88:51413", client: "Grove 0.1", countryCode: "CA", downloadRate: 0, uploadRate: 840_000, progress: 0.71, flags: "u E")
                 ],
                 speedHistory: makeSpeedHistory(baseDown: 0, baseUp: 2_450_000)
             ),
@@ -146,7 +146,7 @@ enum SampleData {
                 downloadLimitKBps: 0,
                 uploadLimitKBps: 0,
                 isFinished: false,
-                everDownloaded: 1_000_000,
+                everDownloaded: 855_638_016,
                 seedingSeconds: 0,
                 errorMessage: nil,
                 pieceCount: 140,
@@ -187,7 +187,7 @@ enum SampleData {
                 downloadLimitKBps: 0,
                 uploadLimitKBps: 0,
                 isFinished: false,
-                everDownloaded: 1_000_000,
+                everDownloaded: 2_512_555_868,
                 seedingSeconds: 0,
                 errorMessage: nil,
                 pieceCount: 160,
@@ -226,7 +226,7 @@ enum SampleData {
                 downloadLimitKBps: 0,
                 uploadLimitKBps: 0,
                 isFinished: true,
-                everDownloaded: 1_000_000,
+                everDownloaded: 1_195_376_640,
                 seedingSeconds: 0,
                 errorMessage: nil,
                 pieceCount: 120,
